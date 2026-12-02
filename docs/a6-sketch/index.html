@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <!-- Use UTF-8 so special characters show correctly -->
+    <meta charset="UTF-8" />
+    <!-- Make the page fit the screen width on any device -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Load the p5.js library (gives us setup(), draw(), and the drawing functions) -->
+    <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.js"></script>
+    <!-- Load the p5.webserial library so the page can talk to the Arduino over USB -->
+    <script src="https://unpkg.com/@gohai/p5.webserial@^1/libraries/p5.webserial.js"></script>
+    <!-- Title shown in the browser tab -->
+    <title>Joystick Sketchpad</title>
+    <style>
+      /* Remove the default page margins and scrollbars so the canvas fills the window */
+      html,
+      body {
+        padding: 0;
+        margin: 0;
+        overflow: hidden;
+        font-family: Arial, Helvetica, sans-serif;
+      }
+      /* Stop the canvas from adding a small gap underneath it */
+      canvas {
+        display: block;
+      }
+      /* Style the Connect and Clear buttons */
+      button {
+        font-size: 15px;
+        padding: 6px 12px;
+        margin-right: 6px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Load my sketch, which runs after the libraries above -->
+    <script src="sketch.js"></script>
+  </body>
+</html>

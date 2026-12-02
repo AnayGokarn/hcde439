@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, maximum-scale=1.0" />
+
+    <title>Anay Gokarn's HCDE 439 Assignment 6: Joystick Sketchpad!</title>
+
+    <link href="style.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <p><a href="index.html">&larr; Back to home</a></p>
+    <h1>Assignment 6: Joystick Sketchpad!</h1>
+    <p>
+      I created a drawing webpage which you control with a joystick. The joystick controls the position of a
+      circle on the screen. Pressing down on the joystick enters drawing mode where the circle leaves a trail
+      behind it, it also turns on the LED in the circuit as an indicator light. Pressing it again turns off
+      drawing mode so you can move the circle without drawing. Communication is done using WebSerial.
+      <a href="a6-sketch/index.html">Open the Joystick Sketchpad webpage</a>
+    </p>
+
+    <section>
+      <h2>How the interaction works</h2>
+      <ul>
+        <li><strong>Arduino &rarr; webpage:</strong> A line is sent of the X, Y, and whether the button is pressed ~50 times a second. The page moves the circle using X &amp; Y and switches the drawing mode when the button goes from 0 to 1.</li>
+        <li><strong>Webpage &rarr; Arduino:</strong> Every time drawing mode is changed, the page sends a character (<code>1</code> or <code>0</code>) and the Arduino switches the LED on or off to match.</li>
+        <li><strong>Keyboard and mouse:</strong> The space bar can also be used to toggle drawing mode, also switching the LED (I did this to help me debug, but left it in) and the <strong>C</strong> key clears the drawing.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Parts</h2>
+      <ul>
+        <li><strong>Input 1 &amp; 2:</strong> a 2-axis joystick module. It's two 10&nbsp;k&Omega; potentiometers (x and y), read on A0 and A1.</li>
+        <li><strong>Input 3:</strong> the joystick's built-in push button (SW), read on digital pin 2.</li>
+        <li><strong>Output:</strong> a red LED with a 220&nbsp;&Omega; resistor on pin 9.</li>
+        <li><strong>Library (webpage):</strong> <a href="https://github.com/gohai/p5.webserial">p5.webserial</a> for talking to the Arduino from p5.js.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Schematic</h2>
+      <figure>
+        <img src="a6-images/schematic.png" />
+        <figcaption>
+          The joystick gets 5V and GND from the Arduino. Each axis (VRx &amp; VRy) is connected to A0 and A1
+          respectively and outputs a voltage between 0 and 5&nbsp;V depending on how far it is tilted. The
+          joystick also connects to pin 2 for the press function. The pin will read HIGH normally and LOW when
+          pressed. The LED connects to pin 9 through a 220&nbsp;&Omega; resistor.
+        </figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Calculations</h2>
+
+      <h3>Why analogRead() gives the numbers it does</h3>
+      <p>
+        Each joystick axis is a potentiometer wired as a voltage divider between 5&nbsp;V and GND. Tilting the
+        stick moves the wiper, so the output voltage goes from 0&nbsp;V (one side) to 5&nbsp;V (the other side).
+        The Arduino's 10-bit analog-to-digital converter turns 0&ndash;5&nbsp;V into a number from 0 to 1023:
+      </p>
+      <pre class="math">analogRead = V_out / 5 V &times; 1023
+
+Stick pushed all the way one way:   0 V    &rarr;   0
+Stick resting in the middle:        2.5 V  &rarr;   2.5 / 5 &times; 1023 &asymp; 512
+Stick pushed all the way the other: 5 V    &rarr;   1023</pre>
+
+      <h3>Turning the readings into movement</h3>
+      <p>
+        If the joystick position controlled the circle's position directly, the circle would jump back to the middle
+        every time I let go, because the joystick springs back to center. So I made the joystick control the circle's
+        <em>speed</em> instead, like a mouse. Letting go of the joystick makes the circle stop where it
+        is.
+      </p>
+      <pre class="math">offset = reading &minus; 512                      (&minus;512 to +511)
+
+Dead zone: |offset| &lt; 50  &rarr;  speed = 0
+  50 / 1023 &times; 5 V &asymp; 0.24 V of wiggle is ignored, so the circle doesn't drift when the stick is resting
+
+Outside the dead zone: speed = map(|offset|, 50, 512, 0, 8) pixels per frame
+  pushed all the way: 8 px/frame &times; 60 frames/s = 480 pixels per second
+  pushed halfway (offset &asymp; 256): map(256, 50, 512, 0, 8) &asymp; 3.6 px/frame &asymp; 214 pixels per second</pre>
+
+      <h3>LED resistor</h3>
+      <pre class="math">I = (V_pin &minus; V_LED) / R = (5 V &minus; 2.0 V) / 220 &Omega; &asymp; 13.6 mA
+
+Red LED rated current:    20 mA       &rarr; OK
+Arduino pin limit:        20 mA recommended, 40 mA absolute max &rarr; OK</pre>
+
+      <h3>Joystick and button currents</h3>
+      <pre class="math">Each pot:  I = 5 V / 10 k&Omega; = 0.5 mA   (two pots = 1 mA total, always flowing)
+Button:    internal pull-up is about 20&ndash;50 k&Omega;
+           pressed: I = 5 V / 20 k&Omega; = 0.25 mA at most
+           not pressed: no current, pin reads 5 V (HIGH)</pre>
+
+      <h3>Serial timing</h3>
+      <pre class="math">Longest line: "1023,1023,1" plus a carriage return and newline (println adds both) = 13 characters
+At 9600 baud each character takes 10 bits: 13 &times; 10 / 9600 &asymp; 13.5 ms
+Arduino sends a line every 20 ms  &rarr;  13.5 ms &lt; 20 ms, so the serial line never backs up</pre>
+      <p>
+        The page runs at about 60fps, and each frame reads a new line from the Arduino. It also checks every
+        time for a button press.
+      </p>
+    </section>
+
+    <section>
+      <h2>Circuit</h2>
+      <figure>
+        <img src="a6-images/circuit-overview.jpeg" />
+        <figcaption>
+          The whole circuit. The Arduino (top) is plugged into my laptop over USB, which powers it and carries the
+          serial data both ways. The joystick (right) plugs straight into the Arduino with five jumper wires, so it
+          doesn't need the breadboard. The LED and its 220&nbsp;&Omega; resistor are on the breadboard (bottom left).
+        </figcaption>
+      </figure>
+      <div class="photo-grid">
+        <figure>
+          <img src="a6-images/circuit-joystick.jpeg" />
+          <figcaption>
+            The joystick wiring. Red (+5V) and black (GND) go to the Arduino's 5V and GND power pins, blue (VRx)
+            goes to A0 and green (VRy) goes to A1. The purple wire (SW) goes to digital pin 2.          </figcaption>
+        </figure>
+        <figure>
+          <img src="a6-images/circuit-led.jpeg" />
+          <figcaption>
+            The drawing mode LED. The green wire from pin 9 goes through the 220&nbsp;&Omega; resistor to the LED's
+            long leg (anode), and the short leg (cathode) goes to the Arduino's GND through the black wire.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section>
+      <h2>Firmware</h2>
+<pre class="code"><code>// Analog pin wired to the joystick's VRx (left/right) output
+const int X_PIN = A0;
+// Analog pin wired to the joystick's VRy (up/down) output
+const int Y_PIN = A1;
+// Digital pin wired to the joystick's SW (press) output
+const int BUTTON_PIN = 2;
+// Pin wired to the "drawing mode" LED through a 220 ohm resistor
+const int LED_PIN = 9;
+
+// Serial speed; the webpage opens the port at the same baud rate
+const long BAUD_RATE = 9600;
+// Milliseconds between readings sent to the webpage (50 readings per second)
+const int SEND_INTERVAL = 20;
+
+void setup() {
+  // Start serial communication with the webpage
+  Serial.begin(BAUD_RATE);
+  // Use the built-in pull-up resistor so the button reads HIGH when not pressed
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  // Set the LED pin as an output so it can be turned on and off
+  pinMode(LED_PIN, OUTPUT);
+  // Start with the LED off because the page starts out not drawing
+  digitalWrite(LED_PIN, LOW);
+}
+
+void loop() {
+  // Check whether the webpage has sent any characters
+  while (Serial.available() &gt; 0) {
+    // Read one character from the webpage
+    char command = Serial.read();
+    // '1' means the page is in drawing mode
+    if (command == '1') {
+      // Turn the drawing-mode LED on
+      digitalWrite(LED_PIN, HIGH);
+    }
+    // '0' means the page is not drawing
+    else if (command == '0') {
+      // Turn the drawing-mode LED off
+      digitalWrite(LED_PIN, LOW);
+    }
+  }
+
+  // Read the left/right voltage as a number from 0 to 1023
+  int x = analogRead(X_PIN);
+  // Read the up/down voltage as a number from 0 to 1023
+  int y = analogRead(Y_PIN);
+  // The button connects the pin to GND, so LOW means pressed; store 1 for pressed, 0 for not
+  int pressed = (digitalRead(BUTTON_PIN) == LOW) ? 1 : 0;
+
+  // Send the x reading
+  Serial.print(x);
+  // Send a comma to separate the values
+  Serial.print(",");
+  // Send the y reading
+  Serial.print(y);
+  // Send another comma
+  Serial.print(",");
+  // Send the button state and end the line so the page knows the reading is complete
+  Serial.println(pressed);
+
+  // Wait before sending the next reading
+  delay(SEND_INTERVAL);
+}</code></pre>
+    </section>
+
+    <section>
+      <h2>Webpage code</h2>
+      <p>
+        The webpage is <a href="a6-sketch/index.html">a6-sketch/index.html</a>, and the p5.js code is in
+        <a href="a6-sketch/sketch.js">a6-sketch/sketch.js</a>. The code is also below.
+      </p>
+<pre class="code"><code>// Serial speed; must match Serial.begin() in the Arduino firmware
+const BAUD_RATE = 9600;
+// analogRead() value when the joystick is resting in the middle (1023 / 2 is about 512)
+const CENTER = 512;
+// Readings within this distance of CENTER count as "not moving" so the circle doesn't drift
+const DEAD_ZONE = 50;
+// Fastest the circle can move, in pixels per frame, when the joystick is pushed all the way
+const MAX_SPEED = 8;
+// Set to -1 to flip left/right if the joystick is mounted the other way
+const X_DIRECTION = 1;
+// Set to -1 to flip up/down if the joystick is mounted the other way
+const Y_DIRECTION = 1;
+// Ignore a second button press that comes sooner than this many milliseconds (switch bounce)
+const DEBOUNCE_MS = 250;
+// Width of the drawn line in pixels
+const BRUSH_SIZE = 6;
+// Size of the cursor circle in pixels
+const CURSOR_SIZE = 20;
+
+// The serial port object and the Connect button
+let port, connectBtn;
+// The Clear button
+let clearBtn;
+// An off-screen layer that keeps the drawing, so the trail stays when the cursor moves
+let drawingLayer;
+// Current position of the cursor circle
+let cursorX, cursorY;
+// Where the cursor was on the last frame (the start of the next line segment)
+let prevX, prevY;
+// Latest joystick readings from the Arduino (start at the center so nothing moves)
+let joyX = CENTER;
+// Latest up/down reading
+let joyY = CENTER;
+// Whether the joystick button was pressed in the last reading (used to detect a new press)
+let wasPressed = false;
+// Time of the last mode change, used for debouncing
+let lastToggleTime = 0;
+// true = the circle leaves a trail, false = the circle moves without drawing
+let drawingMode = false;
+
+function setup() {
+  // Make a canvas the size of the browser window
+  createCanvas(windowWidth, windowHeight);
+  // Make the off-screen drawing layer the same size
+  drawingLayer = createGraphics(windowWidth, windowHeight);
+  // Start the cursor in the middle of the screen (x)
+  cursorX = width / 2;
+  // Start the cursor in the middle of the screen (y)
+  cursorY = height / 2;
+  // The previous position starts at the same spot (x)
+  prevX = cursorX;
+  // The previous position starts at the same spot (y)
+  prevY = cursorY;
+  // Set up the serial port and the buttons
+  setupSerial();
+}
+
+function draw() {
+  // If the port is open, read every new line the Arduino has sent
+  if (port.opened()) {
+    // Handle all the waiting readings
+    readSerial();
+  }
+
+  // Work out how far the cursor should move left/right this frame
+  let dx = joystickToSpeed(joyX) * X_DIRECTION;
+  // Work out how far the cursor should move up/down this frame
+  let dy = joystickToSpeed(joyY) * Y_DIRECTION;
+  // Move the cursor and keep it inside the window (x)
+  cursorX = constrain(cursorX + dx, 0, width);
+  // Move the cursor and keep it inside the window (y)
+  cursorY = constrain(cursorY + dy, 0, height);
+
+  // Only add to the drawing when drawing mode is on
+  if (drawingMode) {
+    // Use a dark blue color for the line
+    drawingLayer.stroke(30, 60, 140);
+    // Set the line thickness
+    drawingLayer.strokeWeight(BRUSH_SIZE);
+    // Round the line ends so the segments join smoothly
+    drawingLayer.strokeCap(ROUND);
+    // Draw a line from where the cursor was to where it is now
+    drawingLayer.line(prevX, prevY, cursorX, cursorY);
+  }
+  // Remember this position for the next frame (x)
+  prevX = cursorX;
+  // Remember this position for the next frame (y)
+  prevY = cursorY;
+
+  // Clear the screen with an off-white background
+  background(250, 248, 240);
+  // Paint the saved drawing on top of the background
+  image(drawingLayer, 0, 0);
+  // Draw the cursor circle on top of the drawing
+  drawCursor();
+  // Draw the status text in the corner
+  drawStatus();
+}
+
+// Reads all complete lines from the Arduino and handles each one
+function readSerial() {
+  // Read one line (everything up to the newline character)
+  let line = port.readUntil("\n");
+  // Keep going while there are full lines waiting
+  while (line.length &gt; 0) {
+    // Remove the newline and split "x,y,pressed" into three parts
+    let parts = line.trim().split(",");
+    // Only use lines that have all three values
+    if (parts.length === 3) {
+      // Save the left/right reading as a number
+      joyX = Number(parts[0]);
+      // Save the up/down reading as a number
+      joyY = Number(parts[1]);
+      // The button is pressed if the third value is 1
+      let pressed = parts[2] === "1";
+      // A new press is when the button is down now but was up in the last reading
+      if (pressed &amp;&amp; !wasPressed) {
+        // Switch between drawing and moving
+        toggleDrawingMode();
+      }
+      // Remember the button state for the next reading
+      wasPressed = pressed;
+    }
+    // Try to read the next line
+    line = port.readUntil("\n");
+  }
+}
+
+// Turns a joystick reading (0 to 1023) into a speed in pixels per frame
+function joystickToSpeed(reading) {
+  // How far the stick is from the middle (-512 to 511)
+  let offset = reading - CENTER;
+  // Inside the dead zone the cursor stays still
+  if (abs(offset) &lt; DEAD_ZONE) {
+    // No movement
+    return 0;
+  }
+  // Scale the distance past the dead zone to 0..MAX_SPEED, keeping the direction (+ or -)
+  return sign(offset) * map(abs(offset), DEAD_ZONE, CENTER, 0, MAX_SPEED, true);
+}
+
+// Returns 1 for positive numbers and -1 for negative numbers
+function sign(n) {
+  // Check the sign and return the matching direction
+  return n &gt; 0 ? 1 : -1;
+}
+
+// Switches drawing mode on/off and tells the Arduino so the LED matches
+function toggleDrawingMode() {
+  // Ignore presses that come too soon after the last one (switch bounce)
+  if (millis() - lastToggleTime &lt; DEBOUNCE_MS) return;
+  // Save when this toggle happened
+  lastToggleTime = millis();
+  // Flip the mode
+  drawingMode = !drawingMode;
+  // Start the new line from the current spot so it doesn't connect to an old point (x)
+  prevX = cursorX;
+  // Same for y
+  prevY = cursorY;
+  // Send the new mode to the Arduino
+  sendModeToArduino();
+}
+
+// Sends '1' (drawing, LED on) or '0' (not drawing, LED off) to the Arduino
+function sendModeToArduino() {
+  // Only send if the port is open
+  if (port.opened()) {
+    // Write one character: '1' or '0'
+    port.write(drawingMode ? "1" : "0");
+  }
+}
+
+// Draws the cursor: filled when drawing, an outline when just moving
+function drawCursor() {
+  // Check which mode we're in
+  if (drawingMode) {
+    // Drawing: solid red-orange circle
+    fill(240, 80, 50);
+    // No outline
+    noStroke();
+  } else {
+    // Moving: no fill
+    noFill();
+    // Gray outline
+    stroke(120);
+    // Outline thickness
+    strokeWeight(2);
+  }
+  // Draw the circle at the cursor position
+  circle(cursorX, cursorY, CURSOR_SIZE);
+}
+
+// Shows the mode, the raw joystick readings, and the keyboard controls
+function drawStatus() {
+  // No outline on the text
+  noStroke();
+  // Dark gray text
+  fill(60);
+  // Text size in pixels
+  textSize(14);
+  // Line 1: the current mode
+  text("Mode: " + (drawingMode ? "DRAWING (LED on)" : "MOVING (LED off)"), 10, 60);
+  // Line 2: the raw analogRead() values from the Arduino
+  text("Joystick x: " + joyX + "   y: " + joyY, 10, 80);
+  // Line 3: the keyboard controls
+  text("Press the joystick or SPACE to toggle drawing  |  C = clear", 10, 100);
+}
+
+// Runs whenever a key is pressed
+function keyPressed() {
+  // The space bar does the same thing as pressing the joystick
+  if (key === " ") {
+    // Switch drawing mode (this also turns the LED on/off)
+    toggleDrawingMode();
+  }
+  // The C key clears the drawing
+  if (key === "c" || key === "C") {
+    // Erase the drawing layer
+    clearDrawing();
+  }
+}
+
+// Erases everything that has been drawn
+function clearDrawing() {
+  // Make the drawing layer fully transparent again
+  drawingLayer.clear();
+}
+
+// Keeps the canvas the size of the window without losing the drawing
+function windowResized() {
+  // Resize the visible canvas
+  resizeCanvas(windowWidth, windowHeight);
+  // Make a new drawing layer at the new size
+  let newLayer = createGraphics(windowWidth, windowHeight);
+  // Copy the old drawing onto the new layer
+  newLayer.image(drawingLayer, 0, 0);
+  // Use the new layer from now on
+  drawingLayer = newLayer;
+}
+
+// Creates the serial port and the Connect / Clear buttons
+function setupSerial() {
+  // Create the serial port object
+  port = createSerial();
+  // Get the ports this page has been allowed to use before
+  let usedPorts = usedSerialPorts();
+  // If there is one, reconnect to it automatically
+  if (usedPorts.length &gt; 0) {
+    // Open the first saved port
+    port.open(usedPorts[0], BAUD_RATE);
+  }
+  // Make the Connect button
+  connectBtn = createButton("Connect to Arduino");
+  // Put it in the top-left corner
+  connectBtn.position(10, 10);
+  // Run onConnectButtonClicked() when it is clicked
+  connectBtn.mouseClicked(onConnectButtonClicked);
+  // Make the Clear button
+  clearBtn = createButton("Clear");
+  // Put it next to the Connect button
+  clearBtn.position(190, 10);
+  // Clear the drawing when it is clicked
+  clearBtn.mouseClicked(clearDrawing);
+  // Update the Connect button's text every half second to match the port state
+  setInterval(updateConnectButton, 500);
+}
+
+// Shows "Disconnect" when connected and "Connect to Arduino" when not
+function updateConnectButton() {
+  // Pick the label from the port state
+  connectBtn.html(port.opened() ? "Disconnect" : "Connect to Arduino");
+}
+
+// Opens or closes the port when the Connect button is clicked
+function onConnectButtonClicked() {
+  // If the port is closed, open it
+  if (!port.opened()) {
+    // Ask the browser to pick a port and open it
+    port.open(BAUD_RATE);
+  } else {
+    // Turn drawing mode off before leaving
+    drawingMode = false;
+    // Tell the Arduino to turn the LED off
+    sendModeToArduino();
+    // Close the port
+    port.close();
+  }
+}</code></pre>
+
+      <h3>How the drawing works</h3>
+      <ul>
+        <li>The drawing is kept on a separate off-screen layer (<code>createGraphics()</code>). Every frame the page clears the screen, pastes that layer back, and draws the cursor on top. That was the only way I found to get it to update without drawing the cursor too.</li>
+        <li>While drawing mode is on, each frame draws a short line from the cursor's last position to its new one.</li>
+        <li>The cursor is a filled orange circle when drawing and a gray outline when just moving.</li>
+        <li>Joystick buttons bounce (they flicker on/off for a few milliseconds when pressed), so the page ignores a second press within 250&nbsp;ms of the last one to avoid detecting bounce.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Circuit and Webpage Operation</h2>
+      <figure>
+        <img class="gif" src="a6-images/circuit-operation.gif" />
+        <figcaption>
+          The movement was a little janky, but this is my attempt at a smiley face.
+        </figcaption>
+      </figure>
+    </section>
+  </body>
+</html>
