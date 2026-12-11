@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, maximum-scale=1.0" />
+
+    <title>Anay Gokarn's HCDE 439 Final Project: SunUp!</title>
+
+    <link href="style.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <p><a href="index.html">&larr; Back to home</a></p>
+    <h1>Final Project: SunUp!</h1>
+    <p>
+      SunUp is a sunrise alarm lamp. Instead of getting woken up by a loud alarm in a dark room, the light inside the box
+      slowly brightens for 10 minutes before the alarm time, going from deep red to orange to warm white like a real
+      sunrise. When the alarm time comes, a buzzer starts beeping softly and gets more insistent every minute. Tapping the
+      foil pad on top snoozes it for 5 minutes, and holding the pad for 3 seconds turns the alarm off. A knob sets the
+      alarm time anywhere from 6:00 to 10:00&nbsp;AM, and a real-time clock module keeps track of the time even when the
+      Arduino is unplugged.
+    </p>
+    <p>
+      Jump to: <a href="#overview">Overview &amp; demo</a> &middot; <a href="#technical">Technical implementation</a>
+      &middot; <a href="#process">Process</a> &middot; <a href="final.html">Original proposal</a>
+    </p>
+
+    <!-- ===================================================================== -->
+    <section id="overview">
+      <h2>Overview</h2>
+
+      <h3>Why I made it</h3>
+      <p>
+        I made SunUp because I am a heavy sleeper, and I tend to wake up feeling really groggy and agitated because of my
+        alarm (I prefer the old car horn or duck sounds). Sunrise alarm clocks work by slowly waking someone up with
+        light before the actual alarm sound goes off, which gives them a more gentle wake-up. I wanted to build my own
+        using an LED light, a capacitive touch button, a potentiometer to set the alarm time, and an RTC (real-time clock)
+        module for timekeeping.
+      </p>
+
+      <h3>How you use it</h3>
+      <ul>
+        <li><strong>Set the alarm:</strong> turn the knob to choose a time between 6:00 and 10:00&nbsp;AM.</li>
+        <li><strong>Sunrise:</strong> 10 minutes before the alarm, the light fades in: deep red first, then orange, then warm white.</li>
+        <li><strong>Alarm:</strong> at the alarm time the buzzer starts with slow, low beeps. Every minute the beeps get higher and closer together.</li>
+        <li><strong>Snooze:</strong> tap the foil pad. Two falling notes play and the alarm comes back in 5 minutes.</li>
+        <li><strong>Turn it off:</strong> hold the foil pad for 3 seconds. A rising "good morning" tune plays, the light stays on for 15 minutes, then fades out like a sunset.</li>
+      </ul>
+
+      <h3>Demo</h3>
+      <p>
+        Waiting 10 real minutes for a sunrise doesn't make a good video, so I recorded these with a sped-up demo version
+        of the code (<a href="#demo-code">shown below</a>). It works the same way, but the knob sets a countdown of 30 to
+        60 seconds instead of a time of day, the sunrise lasts 30 seconds and a snooze lasts 30 seconds. Captions in
+        the video explain each stage, and the Serial Monitor on the laptop prints the stage, the time left and the light
+        level once a second.
+      </p>
+      <figure>
+        <video controls playsinline preload="metadata" poster="final-images/product-demo-poster.jpg" src="final-images/product-demo.mp4"></video>
+      </figure>
+      <h4>Knob to control alarm time</h4>
+      <figure>
+        <video controls playsinline preload="metadata" poster="final-images/potentiometer-demo-poster.jpg" src="final-images/potentiometer-demo.mp4"></video>
+      </figure>
+
+      <h3 id="build">The finished build</h3>
+      <figure>
+        <img src="final-images/enclosure-angle.jpg" alt="The SunUp box: a closed cardboard box with a crumpled foil touch pad on the lid and a USB cable going into the side." />
+        <figcaption>What the enclosure looks like when it is closed.</figcaption>
+      </figure>
+      <div class="photo-grid">
+        <figure>
+          <img src="final-images/enclosure-top.jpg" alt="Top view of the box lid: the foil pad in the bottom-left corner and tape-covered windows on the right." />
+          <figcaption>
+            The top of the enclosure. The foil pad is how you control it. The window on the top right is where the
+            light shines through (the bottom right window is left over from when I was using the LED strip).
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="final-images/enclosure-side.jpg" alt="Side of the box with the USB cable plugged in through a hole." />
+          <figcaption>
+            I cut a hole in the side of the box lined up with the Arduino's USB port, so the cable plugs straight in
+                        and holds the Arduino in place.
+          </figcaption>
+        </figure>
+      </div>
+      <p>
+        This is a rough prototype enclosure. I made it from cardboard so I could quickly try out where the touch pad,
+        light and cable should go, not as the final housing. Because it's a prototype, the potentiometer is currently
+        mounted inside the box on the breadboard, so you open the lid to set the alarm. In a finished design the knob
+        would be mounted against the body of the housing, with markers around it showing the alarm time you've set.
+        The next step would be a 3D-printed housing with the circuit moved from the breadboard to soldered wiring.
+      </p>
+    </section>
+
+    <!-- ===================================================================== -->
+    <section id="technical">
+      <h2>Technical Implementation</h2>
+
+      <h3>Inputs and outputs</h3>
+      <ul>
+        <li><strong>Input 1: capacitive touch pad</strong> (aluminium foil, D4 send / D2 receive, 1&nbsp;M&Omega;). Tap to snooze, hold 3&nbsp;s to turn off. This is the same touch technique I used in A4 and A5.</li>
+        <li><strong>Input 2: 10&nbsp;k&Omega; potentiometer</strong> (A0). Sets the alarm time.</li>
+        <li><strong>Input 3: DS1307 real-time clock module</strong> (I2C on A4/A5). Tells the Arduino what time it is, and has a coin battery so it keeps time when unplugged.</li>
+        <li><strong>Output 1: RGB LED</strong> (red D9, green D10, blue D6, all PWM). The sunrise light.</li>
+        <li><strong>Output 2: passive piezo buzzer</strong> (D8). The alarm sound and the little confirmation tunes.</li>
+      </ul>
+
+      <h3>Bill of materials</h3>
+      <table>
+        <thead>
+          <tr><th>Qty</th><th>Part</th><th>What it's for</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td>Elegoo Uno R3 (Arduino Uno compatible)</td><td>Runs the code</td></tr>
+          <tr><td>1</td><td>Full-size solderless breadboard</td><td>Holds all the parts</td></tr>
+          <tr><td>1</td><td>RGB LED</td><td>Sunrise light</td></tr>
+          <tr><td>1</td><td>330&nbsp;&Omega; resistor</td><td>Red LED current limit</td></tr>
+          <tr><td>2</td><td>220&nbsp;&Omega; resistors</td><td>Green and blue LED current limit</td></tr>
+          <tr><td>1</td><td>Passive piezo buzzer</td><td>Alarm sound</td></tr>
+          <tr><td>1</td><td>10&nbsp;k&Omega; rotary potentiometer</td><td>Sets the alarm time</td></tr>
+          <tr><td>1</td><td>DS1307 real-time clock module with CR2032 coin cell</td><td>Keeps the time</td></tr>
+          <tr><td>1</td><td>1&nbsp;M&Omega; resistor</td><td>Capacitive touch sensor</td></tr>
+          <tr><td>1</td><td>Piece of aluminium foil</td><td>Touch pad</td></tr>
+          <tr><td>1</td><td>Alligator clip lead</td><td>Connects the foil on the lid to the breadboard</td></tr>
+          <tr><td>~20</td><td>Jumper wires (male-male and male-female)</td><td>Connections</td></tr>
+          <tr><td>1</td><td>USB A-to-B cable</td><td>Power (5&nbsp;V) and Serial Monitor</td></tr>
+          <tr><td>1</td><td>Cardboard box and clear tape</td><td>Enclosure and light window</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Compared to the proposal, the 12&nbsp;V LED strip, MOSFET, 12&nbsp;V barrel-jack adapter and photoresistor are
+        gone, and the potentiometer and RGB LED are new. The <a href="#process">process section</a> explains why I made these changes.
+      </p>
+
+      <h3>Schematic</h3>
+      <figure>
+        <img src="final-images/schematic.svg" alt="SunUp circuit schematic" />
+      </figure>
+
+      <h3>Calculations</h3>
+      <h4>LED resistors</h4>
+      <p>
+        Red LEDs drop less voltage than green and blue ones, so red gets a bigger resistor. That way all three colors
+        get about the same current:
+      </p>
+      <pre class="math">Red:    I = (5 V &minus; 2.0 V) / 330 &Omega; &asymp; 9.1 mA
+Green:  I = (5 V &minus; 3.0 V) / 220 &Omega; &asymp; 9.1 mA
+Blue:   I = (5 V &minus; 3.0 V) / 220 &Omega; &asymp; 9.1 mA
+
+Each is under the LED's 20 mA rating and the Arduino pin's 20 mA recommended limit.
+All three on at once: 3 &times; 9.1 mA &asymp; 27 mA</pre>
+
+      <h4>Total current from USB</h4>
+      <pre class="math">RGB LED (all full on)                    &asymp; 27 mA
+Piezo buzzer                             &asymp; 5 mA  (only while beeping)
+Potentiometer: 5 V / 10 k&Omega;              = 0.5 mA
+DS1307 module                            &asymp; 1.5 mA
+Touch sensor: 5 V / 1 M&Omega;                = 0.005 mA
+Arduino itself                           &asymp; 50 mA
+                                   total &asymp; 84 mA   (USB gives up to 500 mA, so no separate supply is needed)</pre>
+
+      <h4>Potentiometer to alarm time</h4>
+      <pre class="math">analogRead() gives 0&ndash;1023 for 0&ndash;5 V
+17 positions (6:00, 6:15 &hellip; 10:00) &rarr; 16 gaps
+One position = 1023 / 16 &asymp; 64 counts &asymp; 0.31 V of knob travel
+
+position   = round(reading / 64)
+alarm time = 6:00 + position &times; 15 min
+  e.g. knob in the middle: reading &asymp; 512 &rarr; position 8 &rarr; 6:00 + 120 min = 8:00 AM</pre>
+      <p>
+        If the knob sits right on the line between two positions, it would flicker between them, so the code only
+        registers a reading that is more than 0.6 steps away from its current position.
+      </p>
+
+      <h4>Touch sensor</h4>
+      <pre class="math">Time constant: &tau; = R &times; C = 1 M&Omega; &times; C
+Untouched, C is a few picofarads   &rarr;  &tau; &asymp; a few microseconds
+A finger adds ~100 pF              &rarr;  &tau; &asymp; 100 &micro;s, so the receive pin takes much longer to change</pre>
+
+      <h3>Circuit</h3>
+      <figure>
+        <img src="final-images/circuit-overview.jpg" alt="The open box showing the foil pad on the inside of the lid and the breadboard, Arduino and RTC module inside." />
+        <figcaption>
+          The box opened up. The lid (top) has the foil pad taped into a hole, with an alligator clip connecting it to a
+          blue jumper that goes down to the breadboard. In the base (bottom) the breadboard is along the back wall, the
+          Arduino is in the front-left corner lined up with the USB hole, and the DS1307 module is taped in the
+          front-right corner.
+        </figcaption>
+      </figure>
+      <div class="photo-grid">
+        <figure>
+          <img src="final-images/circuit-inside.jpg" alt="Inside the base of the box: breadboard, Arduino and RTC module." />
+          <figcaption>
+            The base of the box. On the breadboard from left to right: the piezo buzzer, the potentiometer, the
+            1&nbsp;M&Omega; touch resistor (where the blue foil wire plugs in), and the RGB LED with its three
+            resistors. The DS1307 (bottom right) connects with four wires: 5&nbsp;V, GND, SDA and SCL.
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="final-images/circuit-lid.jpg" alt="Inside of the lid with the foil pad, alligator clip and tape windows." />
+          <figcaption>
+            The inside of the lid. An alligator clip lead connects the foil to the blue jumper wire that goes down to
+            the breadboard, and it's taped down so it doesn't pull loose when the lid opens and closes. The taped window at the bottom right (next to the fold) sits
+            over the LED when the lid is closed.
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="final-images/circuit-breadboard.jpg" alt="Close-up of the breadboard." />
+          <figcaption>
+            Breadboard close-up. The RGB LED (right) has its long cathode leg on a black wire to the ground rail and
+            each color leg through a resistor. The red, white and blue wires go to D9, D10 and D6. The yellow and orange
+            wires are the touch sensor's send (D4) and receive (D2) pins.
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="final-images/circuit-arduino.jpg" alt="Close-up of the Arduino's pins." />
+          <figcaption>
+            Arduino close-up. Along the top are the digital pins. On the bottom, the red and black wires bring 5&nbsp;V
+            and GND to the breadboard rails, the white wire is the potentiometer wiper on A0, and the blue and green
+            wires on A4 and A5 go to the RTC module's SDA and SCL.
+          </figcaption>
+        </figure>
+      </div>
+
+      <h3>How it works</h3>
+      <h4>Keeping time</h4>
+      <p>
+        I used an RTC (real-time clock) module with its own coin battery, so the time shouldn't reset when the Arduino
+        is unplugged. I used the built-in <code>Wire</code> library to communicate with it. The first time the module
+        is powered up, the clock is set to whatever time it was when the sketch was compiled.
+      </p>
+
+      <h4>A state machine</h4>
+      <p>
+        The code is organized as a state machine. Each time through <code>loop()</code> it reads the clock, the knob
+        and the touch pad, then decides what to do based on which state it is in:
+      </p>
+      <ul>
+        <li><strong>IDLE:</strong> waiting. When the clock is within 10 minutes of the alarm time, it goes to SUNRISE. </li>
+        <li><strong>SUNRISE:</strong> the light fades in based on how much of the 10 minutes has passed. At the alarm time it goes to RINGING.</li>
+        <li><strong>RINGING:</strong> the buzzer beeps. A tap goes to SNOOZED. After 30 minutes with no touch it stops beeping on its own.</li>
+        <li><strong>SNOOZED:</strong> quiet with the light still on. After 5 minutes it goes back to RINGING.</li>
+        <li><strong>AWAKE:</strong> reached by holding the pad for 3&nbsp;s during SUNRISE, RINGING or SNOOZED. The light stays on for 15 minutes, fades out over 30 seconds, then goes back to IDLE.</li>
+      </ul>
+      <p>
+        Apart from the short confirmation tunes, nothing in the main loop uses a <code>delay()</code> for timing.
+        Instead, I chose to have each state save the time when something should happen next and then check it in every
+        loop. This allows the touch pad to always be responsive.
+      </p>
+
+      <h4>The sunrise color</h4>
+      <p>
+        A real sunrise starts with warmer red tones and then gets whiter as it gets brighter. I tried to recreate that
+        with the LED.
+      </p>
+
+      <h4>Tap vs. hold on the touch pad</h4>
+      <p>
+        The <code>CapacitiveSensor</code> library measures how long it takes the receive pin to change after the send
+        pin changes. When the code starts it averages 50 readings to get a baseline, and a reading more than 150 above
+        that counts as a touch. While nobody is touching it, the baseline slowly follows the readings so the sensor
+        adjusts to the room. A touch shorter than 40&nbsp;ms is ignored as noise, a touch between 40&nbsp;ms and
+        1&nbsp;s counts as a tap when you let go, and a touch that lasts 3&nbsp;s counts as a hold right away (so you
+        hear the "good morning" tune without having to let go).
+      </p>
+
+      <h4>The alarm sound</h4>
+      <p>
+        The passive piezo buzzer plays whatever frequency <code>tone()</code> gives it. I changed the frequency to get
+        different tones.
+      </p>
+
+      <h3>Code</h3>
+      <h4>SunUp (the real alarm)</h4>
+      <p>Uses the <a href="https://github.com/PaulStoffregen/CapacitiveSensor">CapacitiveSensor</a> library and the built-in Wire library.</p>
+<pre class="code"><code>// SunUp: a sunrise alarm lamp
+//
+// - An RGB LED (red D9, green D10, blue D6) slowly brightens from deep red
+//   to warm white over 10 minutes before the alarm, like a sunrise.
+// - At the alarm time a passive piezo on D8 starts beeping softly and gets
+//   more insistent every minute.
+// - Tap the foil touch pad (D4 send / D2 receive) to snooze for 5 minutes.
+//   Hold it for 3 seconds to turn the alarm off.
+// - The potentiometer on A0 sets the alarm time from 6:00 to 10:00 AM in
+//   15-minute steps. In this prototype the knob is on the breadboard inside
+//   the enclosure.
+// - A DS1307 real-time clock (SDA on A4, SCL on A5) keeps the time, even
+//   when the Arduino is unplugged. The first time it's powered up it is set
+//   to the time this sketch was compiled.
+
+// Library for reading the capacitive touch sensor
+#include &lt;CapacitiveSensor.h&gt;
+// Built-in I2C library for talking to the DS1307
+#include &lt;Wire.h&gt;
+
+// ---------- Pins ----------
+// Send pin for the touch pad (through the 1 MΩ resistor)
+const int SEND_PIN = 4;
+// Receive pin for the touch pad (the foil is wired here)
+const int RECEIVE_PIN = 2;
+// RGB LED (common cathode, longest leg to GND), each color through its own
+// resistor. These are PWM pins that tone() doesn't interfere with.
+const int RED_PIN = 9;
+const int GREEN_PIN = 10;
+const int BLUE_PIN = 6;
+// Passive piezo buzzer
+const int BUZZER_PIN = 8;
+// Potentiometer wiper
+const int POT_PIN = A0;
+
+// ---------- Alarm settings ----------
+// Earliest alarm time: 6:00 AM, in minutes after midnight
+const int ALARM_EARLIEST = 6 * 60;
+// Minutes between knob positions
+const int ALARM_STEP = 15;
+// Number of knob positions: 6:00, 6:15, ... 10:00 = 17
+const int ALARM_POSITIONS = 17;
+// How long the sunrise lasts before the alarm
+const long SUNRISE_MINUTES = 10;
+// How long a snooze lasts
+const long SNOOZE_MINUTES = 5;
+// After the alarm is turned off, the light stays on this long
+const long AWAKE_MINUTES = 15;
+// If nobody touches the pad, the alarm gives up after this long
+const long RING_TIMEOUT_MINUTES = 30;
+// How long the light takes to fade out at the end
+const unsigned long FADE_OUT_MS = 30000;
+
+// ---------- Touch settings (same approach as A5) ----------
+// Number of samples the library adds together for each reading
+const int SAMPLES = 10;
+// Number of readings averaged at startup to find the base value
+const int CALIBRATION_READS = 50;
+// How far above the baseline counts as a touch
+const long TOUCH_THRESHOLD = 150;
+// A touch shorter than this is ignored as noise
+const unsigned long TAP_MIN_MS = 40;
+// A touch shorter than this (and released) is a tap
+const unsigned long TAP_MAX_MS = 1000;
+// A touch held this long is a hold
+const unsigned long HOLD_MS = 3000;
+
+// ---------- DS1307 ----------
+// The DS1307's I2C address
+const int RTC_ADDRESS = 0x68;
+
+// Color at the end of the sunrise (warm white). Green and blue look much
+// brighter than red at the same value, so they're turned down.
+const int FULL_RED = 255;
+const int FULL_GREEN = 150;
+const int FULL_BLUE = 60;
+
+// Set up the capacitive sensor
+CapacitiveSensor touchSensor = CapacitiveSensor(SEND_PIN, RECEIVE_PIN);
+
+// The lamp's possible states
+enum State { IDLE, SUNRISE, RINGING, SNOOZED, AWAKE };
+// The state the lamp is in right now
+State state = IDLE;
+// Touch events the loop can react to
+enum TouchEvent { NO_TOUCH_EVENT, TAP, HOLD };
+
+// Untouched sensor reading
+long baseline = 0;
+// Whether the pad is being touched right now
+bool touching = false;
+// When the current touch started
+unsigned long touchStartMs = 0;
+// Whether the current touch has already counted as a hold
+bool holdHandled = false;
+
+// Current knob position (0 = 6:00, 16 = 10:00)
+int alarmPosition = 0;
+// Alarm time in minutes after midnight
+int alarmMinutes = ALARM_EARLIEST;
+
+// Time from the clock: hours, minutes, seconds, day of the month
+int nowHour = 0;
+int nowMinute = 0;
+int nowSecond = 0;
+int nowDate = 0;
+// When the clock was last read
+unsigned long lastClockReadMs = 0;
+// Day of the month the alarm last went off, so it only runs once a day
+int lastAlarmDate = -1;
+
+// Sunrise timing
+unsigned long sunriseEndMs = 0;
+unsigned long sunriseLengthMs = 0;
+// When the alarm started ringing
+unsigned long ringStartMs = 0;
+// When the next beep should play
+unsigned long nextBeepMs = 0;
+// When the snooze ends
+unsigned long snoozeEndMs = 0;
+// When the light starts fading out after the alarm is turned off
+unsigned long awakeEndMs = 0;
+// How far through the sunrise the light is right now (0.0 to 1.0)
+float lightLevel = 0;
+
+// ---------------------------------------------------------------------------
+// DS1307 helpers
+// ---------------------------------------------------------------------------
+
+// The DS1307 stores numbers in BCD (each digit in 4 bits); convert to normal
+byte bcdToDec(byte value) {
+  return (value / 16) * 10 + (value % 16);
+}
+
+// Convert a normal number to BCD for the DS1307
+byte decToBcd(byte value) {
+  return (value / 10) * 16 + (value % 10);
+}
+
+// Read the time from the DS1307. Returns false if the clock is stopped.
+bool readClock() {
+  // Point the DS1307 at its first register (seconds)
+  Wire.beginTransmission(RTC_ADDRESS);
+  Wire.write(0);
+  // If the module doesn't answer, report a problem
+  if (Wire.endTransmission() != 0) {
+    return false;
+  }
+  // Ask for 7 bytes: seconds, minutes, hours, weekday, date, month, year
+  Wire.requestFrom(RTC_ADDRESS, 7);
+  if (Wire.available() &lt; 7) {
+    return false;
+  }
+  byte secondsByte = Wire.read();
+  byte minutesByte = Wire.read();
+  byte hoursByte = Wire.read();
+  // Weekday isn't needed
+  Wire.read();
+  byte dateByte = Wire.read();
+  // Month and year aren't needed
+  Wire.read();
+  Wire.read();
+
+  // Bit 7 of the seconds byte is "clock halt": 1 means the clock is stopped
+  bool running = (secondsByte &amp; 0x80) == 0;
+  nowSecond = bcdToDec(secondsByte &amp; 0x7F);
+  nowMinute = bcdToDec(minutesByte);
+  // Bit 6 of the hours byte means 12-hour mode
+  if (hoursByte &amp; 0x40) {
+    // 12-hour mode: bits 0-4 are the hour, bit 5 is PM
+    int hour12 = bcdToDec(hoursByte &amp; 0x1F);
+    bool pm = hoursByte &amp; 0x20;
+    nowHour = (hour12 % 12) + (pm ? 12 : 0);
+  } else {
+    // 24-hour mode: bits 0-5 are the hour
+    nowHour = bcdToDec(hoursByte &amp; 0x3F);
+  }
+  nowDate = bcdToDec(dateByte);
+  return running;
+}
+
+// Set the DS1307's time (24-hour mode). Starts the clock if it was stopped.
+void setClock(int hour, int minute, int second, int date, int month, int year) {
+  Wire.beginTransmission(RTC_ADDRESS);
+  // Start writing at the seconds register
+  Wire.write(0);
+  // Seconds with clock halt = 0 (running)
+  Wire.write(decToBcd(second));
+  Wire.write(decToBcd(minute));
+  // Hours with bit 6 = 0 (24-hour mode)
+  Wire.write(decToBcd(hour));
+  // Weekday (not used, so any value 1-7)
+  Wire.write(decToBcd(1));
+  Wire.write(decToBcd(date));
+  Wire.write(decToBcd(month));
+  Wire.write(decToBcd(year % 100));
+  Wire.endTransmission();
+}
+
+// Set the clock to the time this sketch was compiled (used once, the first
+// time the module is powered up or if its battery died)
+void setClockToCompileTime() {
+  // __DATE__ looks like "Dec  7 2026" and __TIME__ looks like "14:03:05"
+  const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  char monthName[4] = { __DATE__[0], __DATE__[1], __DATE__[2], 0 };
+  int month = (strstr(months, monthName) - months) / 3 + 1;
+  int date = atoi(__DATE__ + 4);
+  int year = atoi(__DATE__ + 7);
+  int hour = atoi(__TIME__);
+  int minute = atoi(__TIME__ + 3);
+  int second = atoi(__TIME__ + 6);
+  setClock(hour, minute, second, date, month, year);
+}
+
+// ---------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------
+
+// Play a short series of notes (blocks for about half a second)
+void playNotes(const int *notes, int count, int noteMs) {
+  for (int i = 0; i &lt; count; i++) {
+    tone(BUZZER_PIN, notes[i], noteMs);
+    delay(noteMs + 30);
+  }
+  noTone(BUZZER_PIN);
+}
+
+// Two falling notes: "snoozed"
+void playSnooze() {
+  const int notes[] = { 880, 660 };
+  playNotes(notes, 2, 90);
+}
+
+// Rising arpeggio: "good morning"
+void playGoodMorning() {
+  const int notes[] = { 523, 659, 784, 1047 };
+  playNotes(notes, 4, 120);
+}
+
+// The alarm sound: gentle at first, more insistent every minute
+void updateAlarmSound() {
+  if (millis() &lt; nextBeepMs) {
+    return;
+  }
+  // 0 for the first minute, then 1, 2, 3, 4 (max)
+  long level = (millis() - ringStartMs) / 60000;
+  if (level &gt; 4) {
+    level = 4;
+  }
+  // Pitch rises from 660 Hz to 1100 Hz
+  int frequency = 660 + level * 110;
+  // Gap between beeps shrinks from 1.5 s to 0.3 s
+  unsigned long gap = 1500 - level * 300;
+  // Each beep lasts 150 ms; tone() turns it off by itself
+  tone(BUZZER_PIN, frequency, 150);
+  nextBeepMs = millis() + gap;
+}
+
+// ---------------------------------------------------------------------------
+// Light
+// ---------------------------------------------------------------------------
+
+// Ease a part of the sunrise in: 0 before start, 1 after end, and a slow
+// start in between (our eyes notice changes at low brightness much more)
+float ease(float progress, float start, float end) {
+  float x = constrain((progress - start) / (end - start), 0.0, 1.0);
+  return x * x;
+}
+
+// Show the sunrise color for a progress from 0.0 (off) to 1.0 (warm white).
+// Red comes up first, green joins to make orange, then a little blue
+// makes it warm white, like a real sunrise. Running it backwards is a sunset.
+void setLight(float progress) {
+  lightLevel = constrain(progress, 0.0, 1.0);
+  analogWrite(RED_PIN, (int)(FULL_RED * ease(lightLevel, 0.0, 0.6) + 0.5));
+  analogWrite(GREEN_PIN, (int)(FULL_GREEN * ease(lightLevel, 0.3, 1.0) + 0.5));
+  analogWrite(BLUE_PIN, (int)(FULL_BLUE * ease(lightLevel, 0.7, 1.0) + 0.5));
+}
+
+// ---------------------------------------------------------------------------
+// Inputs
+// ---------------------------------------------------------------------------
+
+// Read the knob and update the alarm time. Hysteresis stops the setting
+// from flickering when the knob sits between two positions.
+void readKnob() {
+  // Average a few readings to cut noise
+  long total = 0;
+  for (int i = 0; i &lt; 4; i++) {
+    total += analogRead(POT_PIN);
+  }
+  float reading = total / 4.0;
+  // Width of one knob position in analogRead() units
+  float stepWidth = 1023.0 / (ALARM_POSITIONS - 1);
+  // The position the knob is closest to
+  int nearest = (int)(reading / stepWidth + 0.5);
+  // Only switch once the knob is clearly past the halfway point
+  if (nearest != alarmPosition &amp;&amp; abs(reading - alarmPosition * stepWidth) &gt; stepWidth * 0.6) {
+    alarmPosition = nearest;
+    alarmMinutes = ALARM_EARLIEST + alarmPosition * ALARM_STEP;
+    Serial.print("Alarm set to ");
+    printTime(alarmMinutes / 60, alarmMinutes % 60);
+    Serial.println();
+  }
+}
+
+// Read the touch pad and report a tap (on release) or a hold (after 3 s)
+TouchEvent readTouch() {
+  long raw = touchSensor.capacitiveSensor(SAMPLES);
+  long touch = raw - baseline;
+  bool touchedNow = touch &gt; TOUCH_THRESHOLD;
+
+  // When nobody is touching, slowly follow the baseline as the room changes
+  if (!touchedNow) {
+    baseline = (baseline * 63 + raw) / 64;
+  }
+
+  // A touch just started
+  if (touchedNow &amp;&amp; !touching) {
+    touching = true;
+    touchStartMs = millis();
+    holdHandled = false;
+    return NO_TOUCH_EVENT;
+  }
+  // Still touching: check for a hold
+  if (touchedNow &amp;&amp; touching) {
+    if (!holdHandled &amp;&amp; millis() - touchStartMs &gt;= HOLD_MS) {
+      holdHandled = true;
+      return HOLD;
+    }
+    return NO_TOUCH_EVENT;
+  }
+  // The touch just ended: a short touch that wasn't a hold is a tap
+  if (!touchedNow &amp;&amp; touching) {
+    touching = false;
+    unsigned long length = millis() - touchStartMs;
+    if (!holdHandled &amp;&amp; length &gt;= TAP_MIN_MS &amp;&amp; length &lt;= TAP_MAX_MS) {
+      return TAP;
+    }
+  }
+  return NO_TOUCH_EVENT;
+}
+
+// ---------------------------------------------------------------------------
+// States
+// ---------------------------------------------------------------------------
+
+// Print a time as H:MM
+void printTime(int hour, int minute) {
+  Serial.print(hour);
+  Serial.print(minute &lt; 10 ? ":0" : ":");
+  Serial.print(minute);
+}
+
+// Start a sunrise that ends (and rings) in remainingMs. It starts partway
+// done if remainingMs is shorter than lengthMs (e.g. right after power-up)
+void startSunrise(unsigned long remainingMs, unsigned long lengthMs) {
+  sunriseLengthMs = lengthMs;
+  sunriseEndMs = millis() + remainingMs;
+  state = SUNRISE;
+  Serial.println("Sunrise started");
+}
+
+// Start ringing
+void startRinging() {
+  state = RINGING;
+  ringStartMs = millis();
+  nextBeepMs = 0;
+  setLight(1.0);
+  Serial.println("Alarm ringing: tap to snooze, hold 3 s to turn off");
+}
+
+// Turn the alarm off and leave the light on for a while
+void wakeUp() {
+  noTone(BUZZER_PIN);
+  playGoodMorning();
+  state = AWAKE;
+  setLight(1.0);
+  awakeEndMs = millis() + AWAKE_MINUTES * 60000UL;
+  Serial.println("Alarm off. Good morning!");
+}
+
+// Back to waiting for tomorrow's alarm
+void goIdle() {
+  noTone(BUZZER_PIN);
+  setLight(0.0);
+  state = IDLE;
+  Serial.println("Idle");
+}
+
+// ---------------------------------------------------------------------------
+// Setup and loop
+// ---------------------------------------------------------------------------
+
+void setup() {
+  // Start with the LED off and the buzzer quiet
+  pinMode(RED_PIN, OUTPUT);
+  pinMode(GREEN_PIN, OUTPUT);
+  pinMode(BLUE_PIN, OUTPUT);
+  setLight(0.0);
+  pinMode(BUZZER_PIN, OUTPUT);
+  Serial.begin(115200);
+  Wire.begin();
+
+  // If the clock is stopped (new module or dead battery), set it to the
+  // time this sketch was compiled
+  if (!readClock()) {
+    Serial.println("Clock was stopped; setting it to the compile time");
+    setClockToCompileTime();
+    readClock();
+  }
+
+  // Turn off the library's auto-calibration because this sketch calibrates itself
+  touchSensor.set_CS_AutocaL_Millis(0xFFFFFFFF);
+  Serial.println("Calibrating... don't touch the pad");
+  long total = 0;
+  for (int i = 0; i &lt; CALIBRATION_READS; i++) {
+    total += touchSensor.capacitiveSensor(SAMPLES);
+    delay(10);
+  }
+  baseline = total / CALIBRATION_READS;
+  Serial.print("Touch baseline: ");
+  Serial.println(baseline);
+
+  // Read the knob once so the alarm starts at the knob's setting
+  alarmPosition = -1;
+  readKnob();
+
+  Serial.print("Time now: ");
+  printTime(nowHour, nowMinute);
+  Serial.println();
+}
+
+void loop() {
+  // Read the clock once a second
+  if (millis() - lastClockReadMs &gt;= 1000) {
+    lastClockReadMs = millis();
+    readClock();
+  }
+  readKnob();
+  TouchEvent event = readTouch();
+
+  // Seconds until today's alarm (negative once it has passed)
+  long nowSeconds = nowHour * 3600L + nowMinute * 60L + nowSecond;
+  long secondsUntilAlarm = alarmMinutes * 60L - nowSeconds;
+
+  switch (state) {
+    case IDLE:
+      // Start the sunrise when we're within 10 minutes of the alarm, once a day
+      if (secondsUntilAlarm &gt; 0 &amp;&amp; secondsUntilAlarm &lt;= SUNRISE_MINUTES * 60 &amp;&amp; nowDate != lastAlarmDate) {
+        lastAlarmDate = nowDate;
+        startSunrise(secondsUntilAlarm * 1000UL, SUNRISE_MINUTES * 60000UL);
+      }
+      break;
+
+    case SUNRISE: {
+      // How far through the sunrise we are (0.0 to 1.0)
+      long remaining = (long)(sunriseEndMs - millis());
+      if (remaining &lt;= 0) {
+        startRinging();
+        break;
+      }
+      float progress = 1.0 - (float)remaining / sunriseLengthMs;
+      setLight(progress);
+      // Already awake? Holding the pad skips the alarm
+      if (event == HOLD) {
+        wakeUp();
+      }
+      break;
+    }
+
+    case RINGING:
+      updateAlarmSound();
+      if (event == TAP) {
+        noTone(BUZZER_PIN);
+        playSnooze();
+        state = SNOOZED;
+        snoozeEndMs = millis() + SNOOZE_MINUTES * 60000UL;
+        Serial.println("Snoozed for 5 minutes");
+      } else if (event == HOLD) {
+        wakeUp();
+      } else if (millis() - ringStartMs &gt; RING_TIMEOUT_MINUTES * 60000UL) {
+        // Nobody responded; stop beeping but leave the light on
+        Serial.println("Alarm timed out");
+        noTone(BUZZER_PIN);
+        state = AWAKE;
+        awakeEndMs = millis() + AWAKE_MINUTES * 60000UL;
+      }
+      break;
+
+    case SNOOZED:
+      if ((long)(millis() - snoozeEndMs) &gt;= 0) {
+        // Snooze is over: ring again, picking up where it left off
+        state = RINGING;
+        nextBeepMs = 0;
+        Serial.println("Snooze over");
+      } else if (event == HOLD) {
+        wakeUp();
+      }
+      break;
+
+    case AWAKE: {
+      // Holding the pad turns the light off right away
+      if (event == HOLD) {
+        goIdle();
+        break;
+      }
+      // After a while, fade the light out (a reverse sunrise) over 30 seconds
+      long fadeTime = (long)(millis() - awakeEndMs);
+      if (fadeTime &gt;= (long)FADE_OUT_MS) {
+        goIdle();
+      } else if (fadeTime &gt; 0) {
+        setLight(1.0 - (float)fadeTime / FADE_OUT_MS);
+      }
+      break;
+    }
+  }
+}</code></pre>
+
+      <h4 id="demo-code">SunUp demo (sped up for the video)</h4>
+      <details>
+        <summary>Show the demo code</summary>
+<pre class="code"><code>// SunUp DEMO: a sped-up version of the sunrise alarm lamp for showing in class
+//
+// Same circuit as the full sketch (the DS1307 can stay wired; it isn't used).
+// - The potentiometer on A0 sets a countdown of 30 to 60 seconds (5-second
+//   steps) until the buzzer goes off.
+// - Hold the foil pad (D4 send / D2 receive) for 3 seconds to start the
+//   countdown. The RGB LED (red D9, green D10, blue D6) brightens over the
+//   last 30 seconds, then the passive piezo on D8 starts beeping.
+// - Tap the pad to snooze for 30 seconds. Hold it for 3 seconds to turn the
+//   alarm off. Holding it during the countdown cancels it.
+//
+// Serial Monitor (115200 baud): a status line shows the stage (IDLE,
+// WAITING, SUNRISE, RINGING, SNOOZED, AWAKE), the time left on the timer and
+// the light level once a second.
+
+// Library for reading the capacitive touch sensor
+#include &lt;CapacitiveSensor.h&gt;
+
+// ---------- Pins ----------
+// Send pin for the touch pad (through the 1 MΩ resistor)
+const int SEND_PIN = 4;
+// Receive pin for the touch pad (the foil is wired here)
+const int RECEIVE_PIN = 2;
+// RGB LED (common cathode, longest leg to GND), each color through its own
+// resistor. These are PWM pins that tone() doesn't interfere with.
+const int RED_PIN = 9;
+const int GREEN_PIN = 10;
+const int BLUE_PIN = 6;
+// Passive piezo buzzer
+const int BUZZER_PIN = 8;
+// Potentiometer wiper
+const int POT_PIN = A0;
+
+// ---------- Demo timing ----------
+// Shortest countdown (knob all the way left), in seconds
+const int TIMER_SHORTEST = 30;
+// Seconds between knob positions
+const int TIMER_STEP = 5;
+// Number of knob positions: 30, 35, ... 60 s = 7
+const int TIMER_POSITIONS = 7;
+// How long the LEDs take to brighten before the buzzer
+const unsigned long SUNRISE_MS = 30000;
+// How long a snooze lasts
+const unsigned long SNOOZE_MS = 30000;
+// The beeping gets more insistent this often
+const unsigned long ESCALATE_MS = 10000;
+// If nobody touches the pad, the alarm gives up after this long
+const unsigned long RING_TIMEOUT_MS = 120000;
+// After the alarm is turned off, the light stays on this long
+const unsigned long AWAKE_MS = 10000;
+// How long the light takes to fade out at the end
+const unsigned long FADE_OUT_MS = 5000;
+
+// ---------- Touch settings (same as the full sketch) ----------
+const int SAMPLES = 10;
+const int CALIBRATION_READS = 50;
+const long TOUCH_THRESHOLD = 150;
+const unsigned long TAP_MIN_MS = 40;
+const unsigned long TAP_MAX_MS = 1000;
+const unsigned long HOLD_MS = 3000;
+
+// Color at the end of the sunrise (warm white). Green and blue look much
+// brighter than red at the same value, so they're turned down.
+const int FULL_RED = 255;
+const int FULL_GREEN = 150;
+const int FULL_BLUE = 60;
+
+// Set up the capacitive sensor
+CapacitiveSensor touchSensor = CapacitiveSensor(SEND_PIN, RECEIVE_PIN);
+
+// The lamp's possible states
+enum State { IDLE, COUNTDOWN, RINGING, SNOOZED, AWAKE };
+State state = IDLE;
+// Touch events the loop can react to
+enum TouchEvent { NO_TOUCH_EVENT, TAP, HOLD };
+
+// Untouched sensor reading
+long baseline = 0;
+// Whether the pad is being touched right now
+bool touching = false;
+// When the current touch started
+unsigned long touchStartMs = 0;
+// Whether the current touch has already counted as a hold
+bool holdHandled = false;
+
+// Current knob position (0 = 30 s, 6 = 60 s)
+int timerPosition = 0;
+// Countdown length in seconds
+int timerSeconds = TIMER_SHORTEST;
+
+// When the buzzer is due to start
+unsigned long alarmAtMs = 0;
+// When the status line was last printed
+unsigned long lastPrintMs = 0;
+// When the alarm started ringing
+unsigned long ringStartMs = 0;
+// When the next beep should play
+unsigned long nextBeepMs = 0;
+// When the snooze ends
+unsigned long snoozeEndMs = 0;
+// When the light starts fading out after the alarm is turned off
+unsigned long awakeEndMs = 0;
+// How far through the sunrise the light is right now (0.0 to 1.0)
+float lightLevel = 0;
+
+// ---------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------
+
+// Play a short series of notes (blocks for about half a second)
+void playNotes(const int *notes, int count, int noteMs) {
+  for (int i = 0; i &lt; count; i++) {
+    tone(BUZZER_PIN, notes[i], noteMs);
+    delay(noteMs + 30);
+  }
+  noTone(BUZZER_PIN);
+}
+
+// Two falling notes: "snoozed"
+void playSnooze() {
+  const int notes[] = { 880, 660 };
+  playNotes(notes, 2, 90);
+}
+
+// Rising arpeggio: "good morning"
+void playGoodMorning() {
+  const int notes[] = { 523, 659, 784, 1047 };
+  playNotes(notes, 4, 120);
+}
+
+// One high note: "countdown started"
+void playConfirm() {
+  const int notes[] = { 1047 };
+  playNotes(notes, 1, 80);
+}
+
+// Two low notes: "countdown cancelled"
+void playCancel() {
+  const int notes[] = { 523, 392 };
+  playNotes(notes, 2, 90);
+}
+
+// The alarm sound: gentle at first, more insistent every 10 seconds
+void updateAlarmSound() {
+  if (millis() &lt; nextBeepMs) {
+    return;
+  }
+  // 0 for the first 10 seconds, then 1, 2, 3, 4 (max)
+  long level = (millis() - ringStartMs) / ESCALATE_MS;
+  if (level &gt; 4) {
+    level = 4;
+  }
+  // Pitch rises from 660 Hz to 1100 Hz
+  int frequency = 660 + level * 110;
+  // Gap between beeps shrinks from 1.5 s to 0.3 s
+  unsigned long gap = 1500 - level * 300;
+  // Each beep lasts 150 ms; tone() turns it off by itself
+  tone(BUZZER_PIN, frequency, 150);
+  nextBeepMs = millis() + gap;
+}
+
+// ---------------------------------------------------------------------------
+// Light
+// ---------------------------------------------------------------------------
+
+// Ease a part of the sunrise in: 0 before start, 1 after end, and a slow
+// start in between (our eyes notice changes at low brightness much more)
+float ease(float progress, float start, float end) {
+  float x = constrain((progress - start) / (end - start), 0.0, 1.0);
+  return x * x;
+}
+
+// Show the sunrise color for a progress from 0.0 (off) to 1.0 (warm white).
+// Red comes up first, green joins to make orange, then a little blue
+// makes it warm white, like a real sunrise. Running it backwards is a sunset.
+void setLight(float progress) {
+  lightLevel = constrain(progress, 0.0, 1.0);
+  analogWrite(RED_PIN, (int)(FULL_RED * ease(lightLevel, 0.0, 0.6) + 0.5));
+  analogWrite(GREEN_PIN, (int)(FULL_GREEN * ease(lightLevel, 0.3, 1.0) + 0.5));
+  analogWrite(BLUE_PIN, (int)(FULL_BLUE * ease(lightLevel, 0.7, 1.0) + 0.5));
+}
+
+// ---------------------------------------------------------------------------
+// Inputs
+// ---------------------------------------------------------------------------
+
+// Read the knob and update the countdown length. Hysteresis stops the
+// setting from flickering when the knob sits between two positions.
+void readKnob() {
+  long total = 0;
+  for (int i = 0; i &lt; 4; i++) {
+    total += analogRead(POT_PIN);
+  }
+  float reading = total / 4.0;
+  // Width of one knob position in analogRead() units
+  float stepWidth = 1023.0 / (TIMER_POSITIONS - 1);
+  // The position the knob is closest to
+  int nearest = (int)(reading / stepWidth + 0.5);
+  // Only switch once the knob is clearly past the halfway point
+  if (nearest != timerPosition &amp;&amp; abs(reading - timerPosition * stepWidth) &gt; stepWidth * 0.6) {
+    timerPosition = nearest;
+    timerSeconds = TIMER_SHORTEST + timerPosition * TIMER_STEP;
+    Serial.print("Timer set to ");
+    Serial.print(timerSeconds);
+    Serial.println(" s");
+  }
+}
+
+// Read the touch pad and report a tap (on release) or a hold (after 3 s)
+TouchEvent readTouch() {
+  long raw = touchSensor.capacitiveSensor(SAMPLES);
+  long touch = raw - baseline;
+  bool touchedNow = touch &gt; TOUCH_THRESHOLD;
+
+  // When nobody is touching, slowly follow the baseline as the room changes
+  if (!touchedNow) {
+    baseline = (baseline * 63 + raw) / 64;
+  }
+
+  // A touch just started
+  if (touchedNow &amp;&amp; !touching) {
+    touching = true;
+    touchStartMs = millis();
+    holdHandled = false;
+    return NO_TOUCH_EVENT;
+  }
+  // Still touching: check for a hold
+  if (touchedNow &amp;&amp; touching) {
+    if (!holdHandled &amp;&amp; millis() - touchStartMs &gt;= HOLD_MS) {
+      holdHandled = true;
+      return HOLD;
+    }
+    return NO_TOUCH_EVENT;
+  }
+  // The touch just ended: a short touch that wasn't a hold is a tap
+  if (!touchedNow &amp;&amp; touching) {
+    touching = false;
+    unsigned long length = millis() - touchStartMs;
+    if (!holdHandled &amp;&amp; length &gt;= TAP_MIN_MS &amp;&amp; length &lt;= TAP_MAX_MS) {
+      return TAP;
+    }
+  }
+  return NO_TOUCH_EVENT;
+}
+
+// ---------------------------------------------------------------------------
+// Serial Monitor status
+// ---------------------------------------------------------------------------
+
+// Whole seconds until a future millis() time (rounded up, never negative)
+long secondsUntil(unsigned long atMs) {
+  long ms = (long)(atMs - millis());
+  return ms &gt; 0 ? (ms + 999) / 1000 : 0;
+}
+
+// Print one line showing the stage and the time left, e.g.
+// "[SUNRISE]  timer 0:24 left | light 31%"
+void printStatus() {
+  long timerLeft = (state == COUNTDOWN) ? secondsUntil(alarmAtMs) : 0;
+  // The countdown has two stages: waiting in the dark, then the sunrise
+  bool sunrise = state == COUNTDOWN &amp;&amp; timerLeft &lt;= (long)(SUNRISE_MS / 1000);
+
+  switch (state) {
+    case IDLE:      Serial.print("[IDLE]     "); break;
+    case COUNTDOWN: Serial.print(sunrise ? "[SUNRISE]  " : "[WAITING]  "); break;
+    case RINGING:   Serial.print("[RINGING]  "); break;
+    case SNOOZED:   Serial.print("[SNOOZED]  "); break;
+    case AWAKE:     Serial.print("[AWAKE]    "); break;
+  }
+
+  // Timer: the knob setting while idle, the time left while counting down
+  Serial.print("timer ");
+  long shown = (state == IDLE) ? timerSeconds : timerLeft;
+  Serial.print(shown / 60);
+  Serial.print(shown % 60 &lt; 10 ? ":0" : ":");
+  Serial.print(shown % 60);
+  Serial.print(state == IDLE ? " set" : " left");
+
+  // Extra detail for each stage
+  if (state == IDLE) {
+    Serial.print(" | hold pad 3 s to start");
+  } else if (state == COUNTDOWN &amp;&amp; !sunrise) {
+    Serial.print(" | sunrise in ");
+    Serial.print(timerLeft - SUNRISE_MS / 1000);
+    Serial.print(" s");
+  } else if (state == RINGING) {
+    long level = (millis() - ringStartMs) / ESCALATE_MS;
+    Serial.print(" | loudness level ");
+    Serial.print(level &gt; 4 ? 4 : level);
+    Serial.print("/4 | tap = snooze, hold = off");
+  } else if (state == SNOOZED) {
+    Serial.print(" | snooze ends in ");
+    Serial.print(secondsUntil(snoozeEndMs));
+    Serial.print(" s");
+  } else if (state == AWAKE) {
+    long fadeIn = secondsUntil(awakeEndMs);
+    Serial.print(fadeIn &gt; 0 ? " | fade-out in " : " | fading out");
+    if (fadeIn &gt; 0) {
+      Serial.print(fadeIn);
+      Serial.print(" s");
+    }
+  }
+  Serial.print(" | light ");
+  Serial.print((int)(lightLevel * 100 + 0.5));
+  Serial.println("%");
+}
+
+// ---------------------------------------------------------------------------
+// States
+// ---------------------------------------------------------------------------
+
+// Start counting down to the alarm using the knob's setting
+void startCountdown() {
+  playConfirm();
+  alarmAtMs = millis() + timerSeconds * 1000UL;
+  lastPrintMs = millis();
+  state = COUNTDOWN;
+  Serial.print("Countdown started: alarm in ");
+  Serial.print(timerSeconds);
+  Serial.println(" s (light starts 30 s before)");
+}
+
+// Start ringing
+void startRinging() {
+  state = RINGING;
+  ringStartMs = millis();
+  nextBeepMs = 0;
+  setLight(1.0);
+  Serial.println("Alarm ringing: tap to snooze, hold 3 s to turn off");
+}
+
+// Turn the alarm off and leave the light on for a while
+void wakeUp() {
+  noTone(BUZZER_PIN);
+  playGoodMorning();
+  state = AWAKE;
+  setLight(1.0);
+  awakeEndMs = millis() + AWAKE_MS;
+  Serial.println("Alarm off. Good morning!");
+}
+
+// Back to waiting for the next demo
+void goIdle() {
+  noTone(BUZZER_PIN);
+  setLight(0.0);
+  state = IDLE;
+  Serial.println("Idle: hold the pad 3 s to start");
+}
+
+// ---------------------------------------------------------------------------
+// Setup and loop
+// ---------------------------------------------------------------------------
+
+void setup() {
+  // Start with the LED off and the buzzer quiet
+  pinMode(RED_PIN, OUTPUT);
+  pinMode(GREEN_PIN, OUTPUT);
+  pinMode(BLUE_PIN, OUTPUT);
+  setLight(0.0);
+  pinMode(BUZZER_PIN, OUTPUT);
+  Serial.begin(115200);
+
+  // Turn off the library's auto-calibration because this sketch calibrates itself
+  touchSensor.set_CS_AutocaL_Millis(0xFFFFFFFF);
+  Serial.println("Calibrating... don't touch the pad");
+  long total = 0;
+  for (int i = 0; i &lt; CALIBRATION_READS; i++) {
+    total += touchSensor.capacitiveSensor(SAMPLES);
+    delay(10);
+  }
+  baseline = total / CALIBRATION_READS;
+  Serial.print("Touch baseline: ");
+  Serial.println(baseline);
+
+  // Read the knob once so the timer starts at the knob's setting
+  timerPosition = -1;
+  readKnob();
+  goIdle();
+}
+
+void loop() {
+  readKnob();
+  TouchEvent event = readTouch();
+
+  switch (state) {
+    case IDLE:
+      if (event == HOLD) {
+        startCountdown();
+      }
+      break;
+
+    case COUNTDOWN: {
+      long remaining = (long)(alarmAtMs - millis());
+      if (remaining &lt;= 0) {
+        startRinging();
+        break;
+      }
+      // Holding the pad cancels the countdown
+      if (event == HOLD) {
+        playCancel();
+        Serial.println("Countdown cancelled");
+        goIdle();
+        break;
+      }
+      // The light brightens over the last 30 seconds
+      if (remaining &lt;= (long)SUNRISE_MS) {
+        setLight(1.0 - (float)remaining / SUNRISE_MS);
+      }
+      break;
+    }
+
+    case RINGING:
+      updateAlarmSound();
+      if (event == TAP) {
+        noTone(BUZZER_PIN);
+        playSnooze();
+        state = SNOOZED;
+        snoozeEndMs = millis() + SNOOZE_MS;
+        Serial.println("Snoozed for 30 seconds");
+      } else if (event == HOLD) {
+        wakeUp();
+      } else if (millis() - ringStartMs &gt; RING_TIMEOUT_MS) {
+        // Nobody responded; stop beeping but leave the light on
+        Serial.println("Alarm timed out");
+        noTone(BUZZER_PIN);
+        state = AWAKE;
+        awakeEndMs = millis() + AWAKE_MS;
+      }
+      break;
+
+    case SNOOZED:
+      if ((long)(millis() - snoozeEndMs) &gt;= 0) {
+        // Snooze is over: ring again, picking up where it left off
+        state = RINGING;
+        nextBeepMs = 0;
+        Serial.println("Snooze over");
+      } else if (event == HOLD) {
+        wakeUp();
+      }
+      break;
+
+    case AWAKE: {
+      // Holding the pad turns the light off right away
+      if (event == HOLD) {
+        goIdle();
+        break;
+      }
+      // After a while, fade the light out (a reverse sunrise)
+      long fadeTime = (long)(millis() - awakeEndMs);
+      if (fadeTime &gt;= (long)FADE_OUT_MS) {
+        goIdle();
+      } else if (fadeTime &gt; 0) {
+        setLight(1.0 - (float)fadeTime / FADE_OUT_MS);
+      }
+      break;
+    }
+  }
+
+  // Status line once a second (every 5 s while idle, to keep the monitor calm)
+  unsigned long printEvery = (state == IDLE) ? 5000 : 1000;
+  if (millis() - lastPrintMs &gt;= printEvery) {
+    lastPrintMs = millis();
+    printStatus();
+  }
+}</code></pre>
+      </details>
+    </section>
+
+    <!-- ===================================================================== -->
+    <section id="process">
+      <h2>Process</h2>
+
+      <h3>The original idea</h3>
+      <figure>
+        <img src="final-images/proposal.jpg" alt="SunUp project proposal slide with concept, bill of materials, timeline and sketch." />
+        <figcaption>My proposal slide (<a href="final.html">proposal page</a>).</figcaption>
+      </figure>
+      <p>
+        In my proposal, SunUp was a lamp with a 12&nbsp;V LED strip driven by a MOSFET, a foil touch pad, a piezo
+        buzzer and a photoresistor. The photoresistor was the "prove you're up" feature: the alarm would only stop
+        once it sensed the room was lit, so you'd have to actually get up and open the blinds or turn on the light
+        instead of just snoozing.
+      </p>
+
+      <h3>The scope changed several times</h3>
+      <p>The project's scope changed a few times, mostly because of how much time I had to finish it.</p>
+      <ul>
+        <li>
+          <strong>First I added to it.</strong> After the proposal presentations I realized there was no way to
+          change the alarm time without re-uploading the code, so I added a potentiometer to set the time (6:00 to
+          10:00&nbsp;AM in 15-minute steps) and planned a 7-segment display to show which time was selected.
+        </li>
+        <li>
+          <strong>Then I cut the display.</strong> Wiring and coding a 7-segment display (plus all the extra pins it
+          needs) wasn't going to fit in the time I had left, so I dropped it. The knob's position is what sets the time
+          instead, and the demo prints the setting to the Serial Monitor.
+        </li>
+        <li>
+          <strong>Then I cut the photoresistor.</strong> I couldn't adjust it to work properly in the lighting
+          conditions of my room. No matter how I tuned the threshold, it was impossible to get it to detect my windows
+          being opened. Since I couldn't make it reliable in the time I had, I removed it and changed the design so the
+          touch pad does everything: tap to snooze, hold to turn off. Holding for 3 seconds still takes a bit more effort
+          than slapping a snooze button.
+        </li>
+      </ul>
+
+      <h3>From an LED strip to an RGB LED</h3>
+      <p>
+        I originally planned to use a 12&nbsp;V LED strip for the sunrise light. Once I had the strip running, I
+        realised it could only shine bright white. A real sunrise starts deep red and
+        gets whiter as it gets brighter, and a white light just getting brighter didn't feel like a sunrise. I wanted
+        the light to change color as it brightened, so I switched to an RGB LED. That let me fade from red to orange to
+        warm white. It also made the circuit much simpler: the RGB LED runs on the Arduino's USB power, so the
+        12&nbsp;V adapter and the MOSFET were no longer needed. The tradeoff is that one LED is much dimmer than a
+        strip, so it works better as a bedside glow than as a lamp that lights up the whole room.
+      </p>
+
+      <h3>Building it</h3>
+      <ul>
+        <li>
+          <strong>Breadboard instead of protoboard.</strong> I planned to solder everything onto a protoboard. Because
+          the design kept changing so late, I kept it on a
+          breadboard so I could keep changing it. I taped the RTC module and the touch wire down so they don't pull
+          loose when the lid moves.
+        </li>
+        <li>
+          <strong>A prototype enclosure.</strong> The enclosure is a rough prototype made from a cardboard box. The
+          foil pad sits in a hole cut in the lid, the light shines through a taped window, and the USB cable plugs in
+          through a hole lined up with the Arduino's port. Its job was to test the layout and how the lamp would be
+          used, not to be the final housing. The knob is inside for now, on the breadboard.
+        </li>
+        <li>
+          <strong>The touch pad through the lid.</strong> The foil is on the lid and the breadboard is in the base, so I
+          used an alligator clip lead taped to the inside of the lid. The lid moving around changes the reading a little,
+          which is one reason the code slowly re-adjusts its baseline while the pad isn't being touched.
+        </li>
+        <li>
+          <strong>A demo version.</strong> The real alarm takes 10 minutes of sunrise plus minutes between each
+          escalation, which is too slow to show in class or in a video. I wrote a separate demo sketch where everything
+          happens in seconds, with a status line on the Serial Monitor so viewers can see which stage it's in.
+        </li>
+      </ul>
+
+      <h3>What I'd do next</h3>
+      <ul>
+        <li>Replace the cardboard prototype with a 3D-printed housing with a frosted diffuser over the light.</li>
+        <li>Move the circuit from the breadboard to soldered wiring now that the design has settled.</li>
+        <li>Mount the potentiometer against the body of the housing, with markers around the knob showing the alarm time.</li>
+        <li>Use a brighter light (several RGB LEDs or an addressable LED strip) so it can light up a whole room while still changing color.</li>
+        <li>Come back to the "prove you're up" idea with a sensor that's more reliable than a photoresistor, like a motion sensor.</li>
+      </ul>
+    </section>
+  </body>
+</html>
